@@ -28,7 +28,7 @@
                                ("temperature" . ,temperature)
                                ("frequency_penalty" . ,frequency-penalty)
 			       ("top_p" . ,top-p))))
-    (when (stringp grammar)
+    (when grammar
       (push `("response_format" . ,grammar) request-body-alist))
 ;;; ( :type . "json_object" | "json_schema")
     (let* ((request-body (cl-json:encode-json-to-string request-body-alist)))
