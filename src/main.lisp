@@ -1,5 +1,6 @@
 (in-package #:cambeno)
 
+;;(unintern '*symbolic-instruction*)
 (defvar *symbolic-instruction*
   "ROLE: You are a Symbolic Reasoning Engine.
 ENVIRONMENT: #:CAMBENO.SCRATCH package.
@@ -13,6 +14,7 @@ FORMAT:
 RULES:
 1. Always provide the :approach and :steps.
 2. The :code field should contain executable Common Lisp.
+2a Do NOT add comments into the :code field.
 3. Once the task is complete and results are verified, set :stop to t.
 4. If you receive an error or warning, refine your :approach and fix the :code.")
 
@@ -28,10 +30,25 @@ RULES:
 (defun make-feedback-prompt (feedback status)
   (format nil "~%(:feedback ~S :status ~S)~%REASONING: " feedback status))
 
-(defun symbolic-run-loop (initial-task &key (max-iterations 10) (n-predict 1024))
+(defun query-backend (backend prompt &key max-tokens)
+  "Dispatch a prompt to the selected LLM backend.
+Each backend supplies its own grammar: the hosted Mistral API uses a
+response_format object, while llama.cpp consumes GBNF from lisp.gbnf."
+  (ecase backend
+    (:mistral (query-mistral prompt
+                             :grammar '((:type . "json_object"))
+                             :max-tokens max-tokens))
+    (:llama   (query-llama prompt
+                           :grammar (read-file-as-string "lisp.gbnf")
+                           :n-predict max-tokens))))
+
+(defun symbolic-run-loop (initial-task &key (max-iterations 10) (max-tokens 1024) (backend :mistral))
+					; (frequency-penalty 1.0))  ;;(n-predict 1024))
   "Runs a persistent loop using structured symbolic communication."
-  (let ((current-prompt (make-task-prompt initial-task))
-        (grammar (read-file-as-string "lisp.gbnf")))
+  (let ((current-prompt (make-task-prompt initial-task)))
+        ;;(grammar (read-file-as-string "lisp.gbnf")))
+;;	(grammar (read-file-as-string
+;;		  #P"~/Lispo/lisp-projects/lisp-llm/experiments/cambeno-prototype/mistral-json-grammar.json")))
     
     (log-timestamp "================================================================================")
     (log-timestamp "--- [START] Pure Symbolic Reasoning ---")
@@ -40,9 +57,11 @@ RULES:
     
     (loop for i from 1 to max-iterations
           do (log-timestamp (format nil ">>> [Step ~A] Requesting S-Exp from LLM..." i))
+	     
              (force-output)
-             
-             (let* ((llm-response (query-llama current-prompt :grammar grammar :n-predict n-predict))
+             ;;;        vvvvvvvvvv backend dispatch (:mistral or :llama)
+             (let* ((llm-response (query-backend backend current-prompt
+						 :max-tokens max-tokens))
                     (sexp-strings (extract-all-sexps llm-response))
                     (turn-feedback '())
                     (stop-requested nil)
@@ -50,14 +69,15 @@ RULES:
                
                (log-timestamp (format nil "--- [Step ~A] LLM Raw Response ---" i))
                (format t "~A~%~%" llm-response)
-
+	       
                (if (null sexp-strings)
                    (progn
                      (log-timestamp (format nil "--- [Step ~A] Error: No valid S-Expressions ---" i))
                      (setf current-prompt (concatenate 'string 
                                                        current-prompt 
                                                        llm-response 
-                                                       (make-feedback-prompt "No balanced S-Expressions found. Use the (:approach ... :steps ...) format." :parse-error))))
+                                                       (make-feedback-prompt
+							"No balanced S-Expressions found. Use the (:approach ... :steps ...) format." :parse-error))))
                    
                    (progn
                      (dolist (str sexp-strings)
@@ -71,12 +91,11 @@ RULES:
                                (push (format nil "Format error in ~S. Ensure it is a PLIST starting with a keyword." str) turn-feedback))
                              (let ((approach (getf data :approach))
                                    (steps (getf data :steps))
-                                   (code (getf data :code))
-                                   (stop (getf data :stop)))
+                                   (code  (getf data :code))
+                                   (stop  (getf data :stop)))
                                
                                (when approach (format t "Approach: ~A~%" approach))
                                (when steps (format t "Steps: ~{~%  - ~A~}~%~%" steps))
-                               
                                (when stop (setf stop-requested t))
                                
                                (if (and code (not (eq code 'nil)))
@@ -98,12 +117,12 @@ RULES:
                                      (push "Plan acknowledged. Please proceed to execute the code steps." turn-feedback))))))
 
                      (let* ((status (if has-error :error :success))
-                            (feedback-str (make-feedback-prompt 
+                            (feedback-str (make-feedback-prompt
                                            (format nil "~{~A~^~%~}" (nreverse turn-feedback))
                                            status)))
-                       (setf current-prompt (concatenate 'string current-prompt llm-response feedback-str)))))
-
-               (cond 
+                       (setf current-prompt (concatenate 'string current-prompt llm-response feedback-str))))))
+	       
+	       (cond 
                  (stop-requested
                   (log-timestamp (format nil "--- [STOP] Completion signal received at step ~A ---" i))
                   (return :complete))
@@ -111,6 +130,7 @@ RULES:
                  ((and (null sexp-strings) (> i 3))
                   (log-timestamp (format nil "--- [ABORT] Repeated failures at step ~A ---" i))
                   (return :failed))))))
-    
-    (log-timestamp "--- [END] Pure Symbolic Reasoning ---")
-    (log-timestamp "================================================================================")))
+  
+  (log-timestamp "--- [END] Pure Symbolic Reasoning ---")
+  (log-timestamp "================================================================================"))
+

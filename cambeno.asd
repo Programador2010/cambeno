@@ -2,13 +2,14 @@
   :version "0.1.0"
   :author "Marco"
   :license "MIT"
-  :depends-on ("uiop" "cl-json" "drakma" "flexi-streams" "str" "cl-ppcre" "3bmd" "3bmd-ext-code-blocks")
+  :depends-on ("uiop" "cl-json" "drakma" "flexi-streams" "str" "cl-ppcre" "3bmd" "3bmd-ext-code-blocks" "mistral-api-system")
   :components ((:module "src"
                 :components
                 ((:file "package")
                  (:file "repl")
                  (:file "utils")
                  (:file "llama")
+		 (:file "mistral")
                  (:file "middleware")
                  (:file "main"))))
   :description "Implementation of 'From Tool Calling to Symbolic Thinking' architecture."
