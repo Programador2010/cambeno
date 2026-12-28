@@ -20,7 +20,7 @@
 			(return-stats nil) (grammar nil))
 
   "Sends a completion request to the Mistral-API server. Returns (values content timings)."
-  (let* ((request-body-alist `(("model" . "mistral-tiny")
+  (let* ((request-body-alist `(("model" . "mistral-small-latest")
 			       ("messages" . (((:role . "system")
 					       (:content . ,prompt))))
 
