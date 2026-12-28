@@ -30,11 +30,22 @@ RULES:
 (defun make-feedback-prompt (feedback status)
   (format nil "~%(:feedback ~S :status ~S)~%REASONING: " feedback status))
 
-(defun symbolic-run-loop (initial-task &key (max-iterations 10) (max-tokens 1024))
+(defun query-backend (backend prompt &key max-tokens)
+  "Dispatch a prompt to the selected LLM backend.
+Each backend supplies its own grammar: the hosted Mistral API uses a
+response_format object, while llama.cpp consumes GBNF from lisp.gbnf."
+  (ecase backend
+    (:mistral (query-mistral prompt
+                             :grammar '((:type . "json_object"))
+                             :max-tokens max-tokens))
+    (:llama   (query-llama prompt
+                           :grammar (read-file-as-string "lisp.gbnf")
+                           :n-predict max-tokens))))
+
+(defun symbolic-run-loop (initial-task &key (max-iterations 10) (max-tokens 1024) (backend :mistral))
 					; (frequency-penalty 1.0))  ;;(n-predict 1024))
   "Runs a persistent loop using structured symbolic communication."
-  (let ((current-prompt (make-task-prompt initial-task))
-	(grammar '((:type . "json_object"))))
+  (let ((current-prompt (make-task-prompt initial-task)))
         ;;(grammar (read-file-as-string "lisp.gbnf")))
 ;;	(grammar (read-file-as-string
 ;;		  #P"~/Lispo/lisp-projects/lisp-llm/experiments/cambeno-prototype/mistral-json-grammar.json")))
@@ -48,10 +59,9 @@ RULES:
           do (log-timestamp (format nil ">>> [Step ~A] Requesting S-Exp from LLM..." i))
 	     
              (force-output)
-             ;;;        vvvvvvvvvv query-llama
-             (let* ((llm-response (query-mistral current-prompt
-						 :max-tokens max-tokens
-						 :grammar grammar))
+             ;;;        vvvvvvvvvv backend dispatch (:mistral or :llama)
+             (let* ((llm-response (query-backend backend current-prompt
+						 :max-tokens max-tokens))
                     (sexp-strings (extract-all-sexps llm-response))
                     (turn-feedback '())
                     (stop-requested nil)
