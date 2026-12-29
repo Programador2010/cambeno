@@ -32,11 +32,11 @@ RULES:
 
 (defun query-backend (backend prompt &key max-tokens)
   "Dispatch a prompt to the selected LLM backend.
-Each backend supplies its own grammar: the hosted Mistral API uses a
-response_format object, while llama.cpp consumes GBNF from lisp.gbnf."
+Each backend supplies its own grammar: llama.cpp consumes GBNF from
+lisp.gbnf, while the Mistral path relies on the prompt alone."
   (ecase backend
     (:mistral (query-mistral prompt
-                             :grammar '((:type . "json_object"))
+                             :grammar nil
                              :max-tokens max-tokens))
     (:llama   (query-llama prompt
                            :grammar (read-file-as-string "lisp.gbnf")
